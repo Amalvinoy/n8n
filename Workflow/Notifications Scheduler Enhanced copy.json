@@ -1,0 +1,1884 @@
+{
+  "name": "Notifications Scheduler Enhanced copy",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "* * * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -2800,
+        1104
+      ],
+      "id": "c94db06e-a6da-4d7c-bf7b-c98c52d04094",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.trigger_config.type }}",
+                    "rightValue": "weekly",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "7859af1d-8f97-4c4c-a7e8-521913cdc6b8"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Weekly Trigger"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "da6e05b6-a6d1-45f5-8185-8ea2cfe40e1a",
+                    "leftValue": "={{ $json.trigger_config.type }}",
+                    "rightValue": "daily",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Daily Trigger"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "55d08b4f-ba45-4ee9-8ad4-b5a9f08d7971",
+                    "leftValue": "={{ $json.trigger_config.type }}",
+                    "rightValue": "once",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Once Trigger"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -1824,
+        1072
+      ],
+      "id": "c264af9d-3675-46a5-a932-b26dea0e689d",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "function getNextRunDate(currentDate, daysOfWeek, time, intervalWeeks, lastRunAt) {\n  const [h, m] = time.split(\":\").map(Number);\n\n  const sortedDays = [...daysOfWeek].sort((a, b) => a - b);\n\n  if (!lastRunAt) {\n    return findNextOccurrence(currentDate, sortedDays, h, m);\n  }\n\n  const lastRun = new Date(lastRunAt);\n  const lastRunWeekday = lastRun.getDay();\n  \n  const nowWeekday = currentDate.getDay();\n  const nowTime = currentDate.getHours() * 60 + currentDate.getMinutes();\n  \n  // IF the time is set for today and already last run exist\n  if (sortedDays.includes(nowWeekday) && nowTime < (h * 60 + m)) {\n    const next = new Date(currentDate);\n    next.setHours(h, m, 0, 0);\n    return next;\n  }\n\n  const lastDayIndex = sortedDays.indexOf(lastRunWeekday);\n  \n  if (lastDayIndex !== -1 && lastDayIndex < sortedDays.length - 1) {\n    const nextDay = sortedDays[lastDayIndex + 1];\n    const next = new Date(lastRun);\n    const daysToAdd = (nextDay - lastRunWeekday + 7) % 7;\n    next.setDate(lastRun.getDate() + daysToAdd);\n    next.setHours(h, m, 0, 0);\n    return next;\n  }\n\n  const firstDayOfCycle = sortedDays[0];\n  const daysToFirstDay = (firstDayOfCycle - lastRunWeekday + 7) % 7 || 7; // fix: || 7 prevents 0-day jump when same weekday\n\n  const next = new Date(lastRun);\n  next.setDate(lastRun.getDate() + daysToFirstDay + ((intervalWeeks - 1) * 7));\n  next.setHours(h, m, 0, 0);\n\n  return next;\n}\n\nfunction findNextOccurrence(currentDate, sortedDays, h, m) {\n  const currentWeekday = currentDate.getDay();\n  const currentTime = currentDate.getHours() * 60 + currentDate.getMinutes();\n  const scheduledTime = h * 60 + m;\n  \n  // Check if there's a day later this week\n  for (const day of sortedDays) {\n    if (day > currentWeekday || \n        (day === currentWeekday && scheduledTime > currentTime)) {\n      const diff = (day - currentWeekday + 7) % 7;\n      const next = new Date(currentDate);\n      next.setDate(currentDate.getDate() + diff);\n      next.setHours(h, m, 0, 0);\n      return next;\n    }\n  }\n  \n  // No days left this week, go to first day of next week\n  const firstDay = sortedDays[0];\n  const diff = (firstDay - currentWeekday + 7) % 7 || 7;\n  const next = new Date(currentDate);\n  next.setDate(currentDate.getDate() + diff);\n  next.setHours(h, m, 0, 0);\n  return next;\n}\n\nconst trigger_config = $input.first().json.trigger_config;\n\nconst currentDate = new Date();\n\nconsole.log(\"currentDate\",currentDate);\n\n// const nextRunWeekDay = trigger_config.days_of_week.find((weekDay) => currentWeekDay <= weekDay);\n\nconst lastRunAt = currentDate;\nconst nextRunTime = getNextRunDate(\n  currentDate,\n  trigger_config.days_of_week,\n  trigger_config.time,\n  trigger_config.interval,\n  lastRunAt\n);\n\nfor (const item of $input.all()) {\n  item.json.last_run_at = lastRunAt.toISOString();\n  item.json.next_run_at = nextRunTime.toISOString();\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1152,
+        192
+      ],
+      "id": "8ba2e1ed-e84f-4827-944e-1b14193d1898",
+      "name": "Weekly Next Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "notifications",
+        "query": "=[\n  {\n    \"$match\": {\n      \"trigger_type\": \"scheduled_trigger\",\n      \"status\": true,\n      \"next_run_at\": { \"$ne\": null },\n      \"processing\": { \"$ne\": true },\n      \"$expr\": {\n        \"$lte\": [\n          \"$next_run_at\",\n          {\n            \"$dateFromString\": {\n              \"dateString\": \"{{$now.toString()}}\"\n            }\n          }\n        ]\n      }\n    }\n  },\n  { \"$limit\": 1 }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        -2592,
+        1104
+      ],
+      "id": "bf81cc9e-1351-47ee-ae5c-1faad95076af",
+      "name": "Fetch Notifications",
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function getNextDailyRun(currentDate,time, intervalDays, lastRunAt) {\n  const [h, m] = time.split(\":\").map(Number);\n  const interval = intervalDays || 1;\n  \n  // If no last run, find next occurrence from current date\n  if (!lastRunAt) {\n    const currentTime = currentDate.getHours() * 60 + currentDate.getMinutes();\n    const scheduledTime = h * 60 + m;\n    \n    const next = new Date(currentDate);\n    next.setHours(h, m, 0, 0);\n    \n    // If scheduled time hasn't passed today, run today\n    if (scheduledTime > currentTime) {\n      return next;\n    }\n    \n    // Otherwise, run tomorrow (or after interval)\n    next.setDate(currentDate.getDate() + interval);\n    return next;\n  }\n  \n  // Calculate next run based on last run + interval\n  const lastRun = new Date(lastRunAt);\n  const next = new Date(lastRun);\n  next.setDate(lastRun.getDate() + interval);\n  next.setHours(h, m, 0, 0);\n  if (next < currentDate) {\n    return getNextDailyRun(currentDate, time, interval, null);\n  }\n  return next;\n}\nconst trigger_config = $input.first().json.trigger_config;\nconst currentDate = new Date();\nconst lastRunAt = currentDate;\nconst nextRunTime = getNextDailyRun(\n  currentDate,\n  trigger_config.time,\n  trigger_config.interval,  // for daily triggers\n  lastRunAt\n);\nconsole.log(\"nextRunTime\",nextRunTime);\nfor (const item of $input.all()) {\n  item.json.last_run_at = lastRunAt.toISOString();\n  item.json.next_run_at = nextRunTime.toISOString();\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1184,
+        1088
+      ],
+      "id": "6e0bf497-b6ff-48d5-9388-8115c92900f1",
+      "name": "Daily Next Trigger"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"users\": {{ $json.users.toJsonString() }},\n  \"notificationId\": \"{{ $json._id }}\",\n  \"templateId\": \"{{ $json.templateId }}\",\n  \"channel_template_id\": \"{{ $json.channel_template_id }}\",\n  \"template_type\": \"{{ $json.template_type }}\",\n  \"interaction_values\": {{ $json.interaction_values?.toJsonString() ?? null }},\n  \"has_parameters\": {{ $json.has_parameters }},\n  \"parameters_config\": {{ $json.parameters_config ? $json.parameters_config.toJsonString() : null }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -944,
+        192
+      ],
+      "id": "9f4c2945-439d-4ded-9cda-4ddc0a1d3926",
+      "name": "Prepare Weekly Users"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"users\": {{ $json.users.toJsonString() }},\n  \"notificationId\": \"{{ $json._id }}\",\n  \"templateId\": \"{{ $json.templateId }}\",\n  \"channel_template_id\": \"{{ $json.channel_template_id }}\",\n  \"template_type\": \"{{ $json.template_type }}\",\n  \"interaction_values\": {{ $json.interaction_values?.toJsonString() ?? null }},\n  \"has_parameters\": {{ $json.has_parameters }},\n  \"parameters_config\": {{ $json.parameters_config ? $json.parameters_config.toJsonString() : null }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -944,
+        1088
+      ],
+      "id": "51e59f54-b787-4ace-b607-6435144d257f",
+      "name": "Prepare Daily Users"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "users",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -752,
+        1088
+      ],
+      "id": "a3db60d8-3e81-4082-8ba7-685dfa8e9018",
+      "name": "Split Daily Users"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -464,
+        1088
+      ],
+      "id": "f27694fc-c197-4119-bc2a-29847f0d4d56",
+      "name": "Loop Daily Users"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"client_id\": \"{{ $('Set the Input Fields').item.json.client_id }}\",\n  \"notification_id\": {{ $('Fetch Notifications').item.json._id }},\n  \"user_id\": \"{{ $('Daily User Not Skipped?').item.json.users }}\",\n  \"templateId\": \"{{ $('Daily User Not Skipped?').item.json.templateId }}\",\n  \"channel_template_id\": \"{{ $('Daily User Not Skipped?').item.json.channel_template_id }}\",\n  \"template_type\": \"{{ $('Daily User Not Skipped?').item.json.template_type }}\",\n  \"interaction_values\": {{ $('Daily User Not Skipped?').item.json.interaction_values }},\n  \"has_parameters\":{{ $('Daily User Not Skipped?').item.json.has_parameters }},\n  \"parameters_config\":{{ $('Daily User Not Skipped?').item.json.parameters_config.toJsonString() }} ,\n  \"sender_id\": \"{{ $('Set the Input Fields').item.json.sender_id }}\",\n  \"channel\": \"{{ $('Set the Input Fields').item.json.channel }}\",\n  \"agent_id\": \"{{ $('Set the Input Fields').item.json.agent_id ?? null }}\",\n  \"status\": \"pending\",\n  \"sent_at\": null,\n  \"try_count\": 0,\n  \"last_error\": null,\n  \"created_at\": \"{{ $now.toString() }}\",\n  \"updated_at\": \"{{ $now.toString() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1248,
+        1312
+      ],
+      "id": "5d3a731d-ce50-4235-ae1e-3745e5d48629",
+      "name": "Daily Notification Log"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"_id\": \"{{ $('Daily Next Trigger').item.json._id }}\",\n  \"next_run_at\": \"{{ $('Daily Next Trigger').item.json.next_run_at }}\",\n  \"last_run_at\": \"{{ $('Daily Next Trigger').item.json.last_run_at }}\",\n  \"processing\": false\n}\n ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -16,
+        880
+      ],
+      "id": "486012aa-5994-4be9-bee9-46066dbb4b42",
+      "name": "Daily Next Trigger Fields"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "collection": "notifications",
+        "updateKey": "_id",
+        "fields": "next_run_at,last_run_at,processing",
+        "options": {
+          "dateFields": "next_run_at,last_run_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        192,
+        880
+      ],
+      "id": "0d5473bd-17c0-4bdf-92f7-2df9a0fb9549",
+      "name": "Update Daily Notification",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "users",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -736,
+        192
+      ],
+      "id": "23a1b36b-16a7-4ea5-81f1-ef3791bb20dc",
+      "name": "Split Weekly Users"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -464,
+        192
+      ],
+      "id": "94d084b7-78da-44b0-ba6e-58c8daa58c19",
+      "name": "Loop Weekly Users"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"client_id\": \"{{ $('Set the Input Fields').item.json.client_id }}\",\n  \"notification_id\": {{ $('Fetch Notifications').item.json._id }},\n  \"user_id\": \"{{ $('Weekly User Not Skipped?').item.json.users }}\",\n  \"templateId\": \"{{ $('Weekly User Not Skipped?').item.json.templateId }}\",\n  \"channel_template_id\": \"{{ $('Weekly User Not Skipped?').item.json.channel_template_id }}\",\n  \"template_type\": \"{{ $('Weekly User Not Skipped?').item.json.template_type }}\",\n  \"interaction_values\": {{ $('Weekly User Not Skipped?').item.json.interaction_values }},\n  \"has_parameters\":{{ $('Weekly User Not Skipped?').item.json.has_parameters }},\n  \"parameters_config\":{{ $('Weekly User Not Skipped?').item.json.parameters_config.toJsonString() }} ,\n  \"sender_id\": \"{{ $('Set the Input Fields').item.json.sender_id }}\",\n  \"channel\": \"{{ $('Set the Input Fields').item.json.channel }}\",\n  \"agent_id\": \"{{ $('Set the Input Fields').item.json.agent_id ?? null }}\",\n  \"status\": \"pending\",\n  \"sent_at\": null,\n  \"try_count\": 0,\n  \"last_error\": null,\n  \"created_at\": \"{{ $now.toString() }}\",\n  \"updated_at\": \"{{ $now.toString() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1264,
+        368
+      ],
+      "id": "9e3d78af-2833-45ed-88d8-e340a1919c69",
+      "name": "Weekly Notification Log"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "notification_logs",
+        "fields": "=client_id,notification_id,user_id,templateId,channel_template_id,template_type{{ $json.template_type === \"interactive\" ? \",interaction_values\" : \"\"}},has_parameters,parameters_config,sender_id,channel,agent_id,status,sent_at,try_count,last_error,created_at,updated_at",
+        "options": {
+          "dateFields": "created_at,updated_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        1456,
+        656
+      ],
+      "id": "b2a0c2b0-070b-4b5f-bcf8-822ee957395f",
+      "name": "Add Weekly Notification Log",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"_id\": \"{{ $('Weekly Next Trigger').item.json._id }}\",\n  \"next_run_at\": \"{{ $('Weekly Next Trigger').item.json.next_run_at }}\",\n  \"last_run_at\": \"{{ $('Weekly Next Trigger').item.json.last_run_at }}\",\n  \"processing\": false\n}\n ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        32,
+        -16
+      ],
+      "id": "eb9eabdf-e136-409b-ba1e-9b2ced7b1743",
+      "name": "Weekly Next Trigger Fields"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "collection": "notifications",
+        "updateKey": "_id",
+        "fields": "next_run_at,last_run_at,processing",
+        "options": {
+          "dateFields": "next_run_at,last_run_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        -16
+      ],
+      "id": "3f1f0de3-cdc0-42fa-8cec-5613ec591f59",
+      "name": "Update Weekly Notifcations",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "notification_logs",
+        "fields": "=client_id,notification_id,user_id,templateId,channel_template_id,template_type{{ $json.template_type === \"interactive\" ? \",interaction_values\" : \"\"}},has_parameters,parameters_config,has_parameters,parameters_config,sender_id,channel,agent_id,status,sent_at,try_count,last_error,created_at,updated_at",
+        "options": {
+          "dateFields": "created_at,updated_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        1600
+      ],
+      "id": "b20dd174-47c4-455f-8c23-683ed0100adb",
+      "name": "Add Daily Notification Log",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentDate = new Date();\nfor (const item of $input.all()) {\n  item.json.last_run_at = currentDate.toISOString();\n  item.json.next_run_at = null;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1136,
+        2112
+      ],
+      "id": "482520f5-b1a4-4e3f-a9b0-3694a78cd1a9",
+      "name": "Once Trigger"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"users\": {{ $json.users.toJsonString() }},\n  \"notificationId\": \"{{ $json._id }}\",\n  \"templateId\": \"{{ $json.templateId }}\",\n  \"channel_template_id\": \"{{ $json.channel_template_id }}\",\n  \"template_type\": \"{{ $json.template_type }}\",\n  \"interaction_values\": {{ $json.interaction_values?.toJsonString() ?? null }},\n  \"has_parameters\": {{ $json.has_parameters }},\n  \"parameters_config\": {{ $json.parameters_config ? $json.parameters_config.toJsonString() : null }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -896,
+        2112
+      ],
+      "id": "b7f3b2fa-88ee-43cb-9022-4df9e4dc2188",
+      "name": "Prepare Once Users"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "users",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        2112
+      ],
+      "id": "46668d65-6751-4788-ad01-e4998cd8ba05",
+      "name": "Split Once Users"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -448,
+        2096
+      ],
+      "id": "5ac760d4-2af7-47c1-b1c2-2c75e81ef060",
+      "name": "Loop Once Users"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"client_id\": \"{{ $('Set the Input Fields').item.json.client_id }}\",\n  \"notification_id\": {{ $('Fetch Notifications').item.json._id }},\n  \"user_id\": \"{{ $('User Not Skipped?').item.json.users }}\",\n  \"templateId\": \"{{ $('User Not Skipped?').item.json.templateId }}\",\n  \"channel_template_id\": \"{{ $('User Not Skipped?').item.json.channel_template_id }}\",\n  \"template_type\": \"{{ $('User Not Skipped?').item.json.template_type }}\",\n  \"interaction_values\": {{ $('User Not Skipped?').item.json.interaction_values }},\n  \"has_parameters\":{{ $('User Not Skipped?').item.json.has_parameters }},\n  \"parameters_config\":{{ $('User Not Skipped?').item.json.parameters_config?.toJsonString() ?? null }} ,\n  \"sender_id\": \"{{ $('Set the Input Fields').item.json.sender_id }}\",\n  \"channel\": \"{{ $('Set the Input Fields').item.json.channel }}\",\n  \"agent_id\": \"{{ $('Set the Input Fields').item.json.agent_id ?? null }}\",\n  \"status\": \"pending\",\n  \"sent_at\": null,\n  \"try_count\": 0,\n  \"last_error\": null,\n  \"created_at\": \"{{ $now.toString() }}\",\n  \"updated_at\": \"{{ $now.toString() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        2432
+      ],
+      "id": "4b326227-c894-4e3d-b655-a56e9c09ac0d",
+      "name": "Once Notification Log"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "notification_logs",
+        "fields": "=client_id,notification_id,user_id,templateId,channel_template_id,template_type{{ $json.template_type === \"interactive\" ? \",interaction_values\" : \"\"}},has_parameters,parameters_config,sender_id,channel,agent_id,status,sent_at,try_count,last_error,created_at,updated_at",
+        "options": {
+          "dateFields": "created_at,updated_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        2624
+      ],
+      "id": "1df0a65e-b885-4e92-9f2f-063e22c7c11a",
+      "name": "Add Once Notification Log",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"_id\": \"{{ $('Once Trigger').item.json._id }}\",\n  \"next_run_at\": null,\n  \"last_run_at\": \"{{ $('Once Trigger').item.json.last_run_at }}\",\n  \"processing\": false\n}\n ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        16,
+        1888
+      ],
+      "id": "544e6fd5-d86a-419b-9f89-60a1971c00eb",
+      "name": "Once Next Trigger Fields"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "collection": "notifications",
+        "updateKey": "_id",
+        "fields": "next_run_at,last_run_at,processing",
+        "options": {
+          "dateFields": "last_run_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        1888
+      ],
+      "id": "801bc75f-2611-401d-ba26-120aab8ac5bb",
+      "name": "Update Once Notification",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "findOneAndUpdate",
+        "collection": "notifications",
+        "updateKey": "_id",
+        "fields": "processing,last_run_at",
+        "options": {
+          "dateFields": "last_run_at"
+        }
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        -2240,
+        1104
+      ],
+      "id": "7981b0d4-a69d-4de1-9d61-6958f545c99e",
+      "name": "Set to Processing",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentDate = new Date();\n\nfor (const item of $input.all()) {\n  item.json.processing = true; \n  item.json.last_run_at = currentDate.toISOString().replace('Z', '+00:00');\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2416,
+        1104
+      ],
+      "id": "bed8d6f2-45c5-47fa-8e37-2c4fc028817e",
+      "name": "Processing Field"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Processing Field').item.json;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2032,
+        1104
+      ],
+      "id": "ceea66be-98b4-4390-a6d3-f1bad616cf9d",
+      "name": "Set the Input Fields"
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "notification_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        -16
+      ],
+      "id": "b1d3f905-1c66-4681-bfcc-33ab56f58557",
+      "name": "Aggregate Weekly Notification"
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "notification_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        880
+      ],
+      "id": "033c7900-7b9a-4afd-ab4c-153ccc89b986",
+      "name": "Aggregate Daily Notification"
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "notification_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        1888
+      ],
+      "id": "b739d3c5-86e6-495c-9125-c75f9ba414b4",
+      "name": "Aggregate Once Notification"
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "users",
+        "query": "=[\n  {\n    \"$match\": {\n      \"$expr\": {\n        \"$eq\": [\n          \"$_id\",\n          { \"$toObjectId\": \"{{ $json.user_id }}\" }\n        ]\n      }\n    }\n  },\n  { \"$limit\": 1 }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        -32,
+        2080
+      ],
+      "id": "18f9cd2e-3e72-49f7-a635-17454a778c6c",
+      "name": "Fetch User Once",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst loopItem = $('Loop Once Users').item;\n\nconst userEndDate = item.json.userEndDate;\nconst now = new Date();\n\nlet isValid = false;\nif (!userEndDate || userEndDate === 'null' || userEndDate === null) {\n  isValid = true;\n} else {\n  const endDate = new Date(userEndDate);\n  isValid = !isNaN(endDate.getTime()) && now <= endDate;\n}\n\nif (!isValid) {\n  return [{\n    json: {\n      ...loopItem.json,\n      _skipped: true,\n      _userEndDateChecked: true\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    ...loopItem.json,\n    _skipped: false,\n    _userEndDateChecked: true\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        2080
+      ],
+      "id": "14f31ed6-ac93-4f1c-b73b-0aab8d5e21d4",
+      "name": "Check User End Date Once"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ff9bd28f-fb44-4a1d-b456-e1fe9e3e48ef",
+              "name": "user_id",
+              "value": "={{ $json.users }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -224,
+        2080
+      ],
+      "id": "cfeb970d-2326-4750-8e92-89fa84c75338",
+      "name": "Extract User ID"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "skip-check",
+              "leftValue": "={{ $json._skipped }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        352,
+        2256
+      ],
+      "id": "e46b4350-a36b-46da-befb-5a16f7105d89",
+      "name": "User Not Skipped?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "skip-check",
+              "leftValue": "={{ $json._skipped }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1184
+      ],
+      "id": "8e3bddc3-2292-4705-833a-ef1654049be7",
+      "name": "Daily User Not Skipped?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ff9bd28f-fb44-4a1d-b456-e1fe9e3e48ef",
+              "name": "user_id",
+              "value": "={{ $json.users }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -224,
+        1088
+      ],
+      "id": "92c06e0d-b2a2-4d60-b12e-6ab2e5b82fc7",
+      "name": "Extract Daily User ID"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ff9bd28f-fb44-4a1d-b456-e1fe9e3e48ef",
+              "name": "user_id",
+              "value": "={{ $json.users }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        192
+      ],
+      "id": "2f0b987e-d027-491c-a0ce-2b05f11345d7",
+      "name": "Extract Weekly User ID"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "skip-check",
+              "leftValue": "={{ $json._skipped }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        288
+      ],
+      "id": "c1ddab36-b318-449d-abaf-b0bb9d4583b3",
+      "name": "Weekly User Not Skipped?"
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "=users",
+        "query": "=[\n  {\n    \"$match\": {\n      \"$expr\": {\n        \"$eq\": [\n          \"$_id\",\n          { \"$toObjectId\": \"{{ $json.user_id }}\" }\n        ]\n      }\n    }\n  },\n  { \"$limit\": 1 }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        -16,
+        1088
+      ],
+      "id": "78330078-eafd-4f89-964b-89094c0ede8b",
+      "name": "Fetch Daily User",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "users",
+        "query": "=[\n  {\n    \"$match\": {\n      \"$expr\": {\n        \"$eq\": [\n          \"$_id\",\n          { \"$toObjectId\": \"{{ $json.user_id }}\" }\n        ]\n      }\n    }\n  },\n  { \"$limit\": 1 }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        -32,
+        192
+      ],
+      "id": "407588ec-601d-4304-b29e-633f5ff7a939",
+      "name": "Fetch Weekly User",
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst loopItem = $('Loop Weekly Users').item;\n\nconst userEndDate = item.json.userEndDate;\nconst now = new Date();\n\nlet isValid = false;\nif (!userEndDate || userEndDate === 'null' || userEndDate === null) {\n  isValid = true;\n} else {\n  const endDate = new Date(userEndDate);\n  isValid = !isNaN(endDate.getTime()) && now <= endDate;\n}\n\nif (!isValid) {\n  return [{\n    json: {\n      ...loopItem.json,\n      _skipped: true,\n      _userEndDateChecked: true\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    ...loopItem.json,\n    _skipped: false,\n    _userEndDateChecked: true\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        192
+      ],
+      "id": "559f8dad-7205-4e72-9d8a-46d47cb05140",
+      "name": "Check Weekly User End Date"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst loopItem = $('Loop Daily Users').item;\n\nconst userEndDate = item.json.userEndDate;\nconst now = new Date();\n\nlet isValid = false;\nif (!userEndDate || userEndDate === 'null' || userEndDate === null) {\n  isValid = true;\n} else {\n  const endDate = new Date(userEndDate);\n  isValid = !isNaN(endDate.getTime()) && now <= endDate;\n}\n\nif (!isValid) {\n  return [{\n    json: {\n      ...loopItem.json,\n      _skipped: true,\n      _userEndDateChecked: true\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    ...loopItem.json,\n    _skipped: false,\n    _userEndDateChecked: true\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        1088
+      ],
+      "id": "60fccbe6-1142-456f-8a48-959d8244dc9b",
+      "name": "Check Daily User End Date"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "abb040eb-1c86-4eb3-9ffd-418d655257c6",
+              "leftValue": "={{ $json._id }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        864,
+        2544
+      ],
+      "id": "fb55f71e-05c6-42de-859e-906c211dee52",
+      "name": "Message Log Check (Once)",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5789ec69-9a8a-40ba-8ad5-a1eeef962ff7",
+              "leftValue": "={{ $('Set the Input Fields').first().json.skipIfRecentlyActive }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        624,
+        2240
+      ],
+      "id": "836e58d5-1462-4b91-99fe-6ebf3b2eacd7",
+      "name": "SkipIfRecentlyActive  Check (Once)"
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "message_logs",
+        "query": "=[\n  {\n    \"$match\": {\n      \"user_id\": \"{{ $json.users }}\",\n      \"sender_type\": \"user\",\n      \"$expr\": {\n        \"$gte\": [\n          \"$time_stamp\",\n          { \"$toDate\": \"{{ new Date(Date.now() - (Number($('Set the Input Fields').first().json.recentActivityThresholdHour || 10) * 60 * 60 * 1000)).toISOString() }}\" }\n        ]\n      }\n    }\n  }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        640,
+        2544
+      ],
+      "id": "0cf7288a-9de2-445b-a6a3-94d8c05ea781",
+      "name": "Aggregate documents",
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "abb040eb-1c86-4eb3-9ffd-418d655257c6",
+              "leftValue": "={{ $json._id }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        992,
+        1472
+      ],
+      "id": "cec1b45e-4d83-4d3e-bfd7-c09f54c698b1",
+      "name": "Message Log Check (Once)3",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5789ec69-9a8a-40ba-8ad5-a1eeef962ff7",
+              "leftValue": "={{ $('Set the Input Fields').first().json.skipIfRecentlyActive }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        752,
+        1168
+      ],
+      "id": "d90a3d9f-5048-4262-8296-037a5cc5979f",
+      "name": "SkipIfRecentlyActive  Check (Once)3"
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "message_logs",
+        "query": "=[\n  {\n    \"$match\": {\n      \"user_id\": \"{{ $json.users }}\",\n      \"sender_type\": \"user\",\n      \"$expr\": {\n        \"$gte\": [\n          \"$time_stamp\",\n          { \"$toDate\": \"{{ new Date(Date.now() - (Number($('Set the Input Fields').first().json.recentActivityThresholdHour || 10) * 60 * 60 * 1000)).toISOString() }}\" }\n        ]\n      }\n    }\n  }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        768,
+        1472
+      ],
+      "id": "b91b28fc-6194-458b-8412-e1e4687174e1",
+      "name": "Aggregate documents3",
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "abb040eb-1c86-4eb3-9ffd-418d655257c6",
+              "leftValue": "={{ $json._id }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        576
+      ],
+      "id": "123fe781-e971-40bb-a691-2c54dfd1d870",
+      "name": "Message Log Check (Once)4",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5789ec69-9a8a-40ba-8ad5-a1eeef962ff7",
+              "leftValue": "={{ $('Set the Input Fields').first().json.skipIfRecentlyActive }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        768,
+        272
+      ],
+      "id": "2eebe982-4809-46e6-b486-18b57f486453",
+      "name": "SkipIfRecentlyActive  Check (Once)4"
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "collection": "message_logs",
+        "query": "=[\n  {\n    \"$match\": {\n      \"user_id\": \"{{ $json.users }}\",\n      \"sender_type\": \"user\",\n      \"$expr\": {\n        \"$gte\": [\n          \"$time_stamp\",\n          { \"$toDate\": \"{{ new Date(Date.now() - (Number($('Set the Input Fields').first().json.recentActivityThresholdHour || 10) * 60 * 60 * 1000)).toISOString() }}\" }\n        ]\n      }\n    }\n  }\n]"
+      },
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        576
+      ],
+      "id": "23706189-4bc7-4fb4-a49b-01015dda85a8",
+      "name": "Aggregate documents4",
+      "alwaysOutputData": true,
+      "credentials": {
+        "mongoDb": {
+          "id": "TFaf9dvvPABOlKe8",
+          "name": "Dikla Bason DEV MongoDB"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Weekly Next Trigger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Daily Next Trigger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Once Trigger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Next Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Weekly Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Notifications": {
+      "main": [
+        [
+          {
+            "node": "Processing Field",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Next Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Daily Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Weekly Users": {
+      "main": [
+        [
+          {
+            "node": "Split Weekly Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Daily Users": {
+      "main": [
+        [
+          {
+            "node": "Split Daily Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Daily Users": {
+      "main": [
+        [
+          {
+            "node": "Loop Daily Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Daily Users": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Daily Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Daily User ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Notification Log": {
+      "main": [
+        [
+          {
+            "node": "Add Daily Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Next Trigger Fields": {
+      "main": [
+        [
+          {
+            "node": "Update Daily Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Weekly Users": {
+      "main": [
+        [
+          {
+            "node": "Loop Weekly Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Weekly Users": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Weekly Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Weekly User ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Notification Log": {
+      "main": [
+        [
+          {
+            "node": "Add Weekly Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Weekly Notification Log": {
+      "main": [
+        [
+          {
+            "node": "Loop Weekly Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Next Trigger Fields": {
+      "main": [
+        [
+          {
+            "node": "Update Weekly Notifcations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Daily Notification Log": {
+      "main": [
+        [
+          {
+            "node": "Loop Daily Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Once Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Once Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Once Users": {
+      "main": [
+        [
+          {
+            "node": "Split Once Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Once Users": {
+      "main": [
+        [
+          {
+            "node": "Loop Once Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Once Users": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Once Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract User ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Once Notification Log": {
+      "main": [
+        [
+          {
+            "node": "Add Once Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Once Notification Log": {
+      "main": [
+        [
+          {
+            "node": "Loop Once Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Once Next Trigger Fields": {
+      "main": [
+        [
+          {
+            "node": "Update Once Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set to Processing": {
+      "main": [
+        [
+          {
+            "node": "Set the Input Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processing Field": {
+      "main": [
+        [
+          {
+            "node": "Set to Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set the Input Fields": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Weekly Notification": {
+      "main": [
+        [
+          {
+            "node": "Weekly Next Trigger Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Daily Notification": {
+      "main": [
+        [
+          {
+            "node": "Daily Next Trigger Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Once Notification": {
+      "main": [
+        [
+          {
+            "node": "Once Next Trigger Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch User Once": {
+      "main": [
+        [
+          {
+            "node": "Check User End Date Once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check User End Date Once": {
+      "main": [
+        [
+          {
+            "node": "User Not Skipped?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract User ID": {
+      "main": [
+        [
+          {
+            "node": "Fetch User Once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "User Not Skipped?": {
+      "main": [
+        [
+          {
+            "node": "SkipIfRecentlyActive  Check (Once)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Once Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily User Not Skipped?": {
+      "main": [
+        [
+          {
+            "node": "SkipIfRecentlyActive  Check (Once)3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Daily Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Daily User ID": {
+      "main": [
+        [
+          {
+            "node": "Fetch Daily User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Weekly User ID": {
+      "main": [
+        [
+          {
+            "node": "Fetch Weekly User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly User Not Skipped?": {
+      "main": [
+        [
+          {
+            "node": "SkipIfRecentlyActive  Check (Once)4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Weekly Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Daily User": {
+      "main": [
+        [
+          {
+            "node": "Check Daily User End Date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Weekly User": {
+      "main": [
+        [
+          {
+            "node": "Check Weekly User End Date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Weekly User End Date": {
+      "main": [
+        [
+          {
+            "node": "Weekly User Not Skipped?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Daily User End Date": {
+      "main": [
+        [
+          {
+            "node": "Daily User Not Skipped?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Log Check (Once)": {
+      "main": [
+        [
+          {
+            "node": "Once Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Once Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SkipIfRecentlyActive  Check (Once)": {
+      "main": [
+        [
+          {
+            "node": "Aggregate documents",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Once Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate documents": {
+      "main": [
+        [
+          {
+            "node": "Message Log Check (Once)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SkipIfRecentlyActive  Check (Once)3": {
+      "main": [
+        [
+          {
+            "node": "Aggregate documents3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Daily Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate documents3": {
+      "main": [
+        [
+          {
+            "node": "Message Log Check (Once)3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Log Check (Once)3": {
+      "main": [
+        [
+          {
+            "node": "Daily Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Daily Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SkipIfRecentlyActive  Check (Once)4": {
+      "main": [
+        [
+          {
+            "node": "Aggregate documents4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Weekly Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate documents4": {
+      "main": [
+        [
+          {
+            "node": "Message Log Check (Once)4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Log Check (Once)4": {
+      "main": [
+        [
+          {
+            "node": "Weekly Notification Log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Weekly Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "da84e5c1-9f4a-4a22-b80e-c05b4c9aa9af",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "478c398e9d00cb007211bde147c2d82e05bb67990c4eb8feffeae26f35ec68dc"
+  },
+  "id": "8xMdkyQkTOp3P5z3",
+  "tags": []
+}
